@@ -152,7 +152,7 @@ open HealthAssistant.xcodeproj   # or use Package.swift with `swift build`
 In Xcode:
 1. Select your development team under **Signing & Capabilities**.
 2. Choose a physical iOS 17+ device (the AR + camera features will not work in the simulator).
-3. Press **⌘R** to run.
+3. Press **R** to run.
 
 You'll be prompted for camera, microphone, speech recognition, motion, and HealthKit permissions on first launch.
 
