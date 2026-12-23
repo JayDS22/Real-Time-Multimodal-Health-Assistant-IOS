@@ -66,37 +66,32 @@ HealthAssistant/
 
 ## Architecture
 
-The app is organized as five horizontal layers — each layer only depends on the one below it, with a thin **Multimodal Fusion** layer that joins parallel streams before they reach the presentation layer.
+The app is organized as five horizontal layers. Each layer only depends on the one below it, with a thin **Multimodal Fusion** layer that joins parallel streams before they reach the presentation layer.
 
 ```mermaid
-flowchart TB
-    classDef ui fill:#1d2a3a,stroke:#58a6ff,stroke-width:2px,color:#e6edf3
-    classDef fuse fill:#1a1a2e,stroke:#e94560,stroke-width:2px,color:#e6edf3
-    classDef ml fill:#1f2a23,stroke:#3fb950,stroke-width:2px,color:#e6edf3
-    classDef sense fill:#2a2520,stroke:#c9a227,stroke-width:2px,color:#e6edf3
+flowchart TD
+    subgraph pres ["Presentation Layer (SwiftUI)"]
+        direction LR
+        P1[Dashboard<br/>Vitals]
+        P2[AR Workout<br/>Overlay]
+        P3[Voice Assistant]
+        P4[Insights and Charts]
+    end
 
-    UI[SwiftUI Presentation<br/>Dashboard · AR Workout · Voice · Insights]:::ui
-    F[Multimodal Fusion<br/>AppState · Combine · @MainActor<br/>pose + vitals + intent + activity]:::fuse
-    ML[ML Inference<br/>LLaMA-7B 4-bit CoreML &lt;100ms ANE<br/>Activity classifier 93%]:::ml
-    AR[ARKit + Vision<br/>body tracking · pose req 30 FPS]:::ml
-    AU[Audio<br/>SFSR · AVTTS]:::ml
-    SF[Sensor Fusion<br/>CoreMotion 50 Hz · Kalman HR<br/>pedometer · altimeter]:::ml
-    S[Sensors / Sources<br/>Camera · Mic · IMU · HealthKit<br/>Watch HR · barometer]:::sense
+    pres --> fusion["Multimodal Fusion Layer<br/>AppState · Combine publishers · @MainActor isolation<br/>Joins: pose + vitals + voice intent + activity prediction"]
 
-    UI <--> F
-    F --> ML & AR & AU & SF
-    ML --> S
-    AR --> S
-    AU --> S
-    SF --> S
+    fusion --> ml["ML Inference<br/>LLaMA-7B 4-bit CoreML (below 100ms on ANE)<br/>Activity Classifier (93% accuracy)"]
+    fusion --> ar["AR / Vision<br/>ARKit Body Tracking<br/>Vision Pose Request (30 FPS)"]
+    fusion --> audio["Audio<br/>SFSpeechRecognizer (en, on-device)<br/>AVTTS"]
+    fusion --> sensors["Sensor Fusion<br/>CoreMotion (50 Hz IMU)<br/>Kalman Filter (HR fusion)<br/>Pedometer, Altimeter"]
 
-    click ML href "iOS" "iOS app source"
-    click AR href "iOS" "iOS app source"
-    click AU href "iOS" "iOS app source"
-    click SF href "iOS" "iOS app source"
+    ml --> sources
+    ar --> sources
+    audio --> sources
+    sensors --> sources["Sensor / Source Layer<br/>Camera · Microphone · Accelerometer · Gyroscope · Magnetometer<br/>Barometer · HealthKit · Pedometer · Heart-rate from Watch via HK"]
 ```
 
-### Data flow — a typical inference cycle
+### Data flow: a typical inference cycle
 
 1. **Sensor capture** — IMU samples at 50 Hz; ARKit body anchors at 30 FPS; mic buffers 16 kHz mono PCM.
 2. **Per-modality processing** — each stream runs on its own dispatch queue. Vision pose req returns 19 joints; CoreMotion produces a 12-dim feature vector; SFSpeechRecognizer emits partial transcripts.
