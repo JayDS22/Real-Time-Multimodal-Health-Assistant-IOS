@@ -66,44 +66,32 @@ HealthAssistant/
 
 ## Architecture
 
-The app is organized as five horizontal layers — each layer only depends on the one below it, with a thin **Multimodal Fusion** layer that joins parallel streams before they reach the presentation layer.
+The app is organized as five horizontal layers. Each layer only depends on the one below it, with a thin **Multimodal Fusion** layer that joins parallel streams before they reach the presentation layer.
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                        PRESENTATION LAYER (SwiftUI)                     │
-│  ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐    │
-│  │  Dashboard   │ │ AR Workout   │ │    Voice     │ │   Insights   │    │
-│  │   (Vitals)   │ │  (Overlay)   │ │  Assistant   │ │   & Charts   │    │
-│  └──────┬───────┘ └──────┬───────┘ └──────┬───────┘ └──────┬───────┘    │
-└─────────┼────────────────┼────────────────┼────────────────┼────────────┘
-          │                │                │                │
-┌─────────▼────────────────▼────────────────▼────────────────▼────────────┐
-│                    MULTIMODAL FUSION LAYER                              │
-│         AppState  ·  Combine publishers  ·  @MainActor isolation        │
-│         Joins: pose + vitals + voice intent + activity prediction       │
-└─────────┬────────────────┬────────────────┬────────────────┬────────────┘
-          │                │                │                │
-┌─────────▼─────────┐ ┌────▼─────────┐ ┌────▼──────┐ ┌──────▼────────────┐
-│  ML INFERENCE     │ │  AR / VISION │ │  AUDIO    │ │  SENSOR FUSION    │
-│  ┌─────────────┐  │ │ ┌──────────┐ │ │ ┌───────┐ │ │ ┌───────────────┐ │
-│  │ LLaMA-7B    │  │ │ │ ARKit    │ │ │ │ SFSR  │ │ │ │ CoreMotion    │ │
-│  │ 4-bit CoreML│  │ │ │ Body     │ │ │ │ (en)  │ │ │ │ 50 Hz IMU     │ │
-│  │ <100ms ANE  │  │ │ │ Tracking │ │ │ ├───────┤ │ │ ├───────────────┤ │
-│  ├─────────────┤  │ │ ├──────────┤ │ │ │ AVTTS │ │ │ │ Kalman Filter │ │
-│  │ Activity    │  │ │ │ Vision   │ │ │ │       │ │ │ │ HR fusion     │ │
-│  │ Classifier  │  │ │ │ Pose Req │ │ │ └───────┘ │ │ ├───────────────┤ │
-│  │ 93% acc     │  │ │ │ 30 FPS   │ │ │           │ │ │ Pedometer     │ │
-│  └─────────────┘  │ │ └──────────┘ │ │           │ │ │ Altimeter     │ │
-└───────────────────┘ └──────────────┘ └───────────┘ │ └───────────────┘ │
-                                                     └───────────────────┘
-┌─────────────────────────────────────────────────────────────────────────┐
-│                          SENSOR / SOURCE LAYER                          │
-│  Camera · Microphone · Accelerometer · Gyroscope · Magnetometer ·       │
-│  Barometer · HealthKit · Pedometer · Heart-rate (Watch via HK)          │
-└─────────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    subgraph pres ["Presentation Layer (SwiftUI)"]
+        direction LR
+        P1[Dashboard<br/>Vitals]
+        P2[AR Workout<br/>Overlay]
+        P3[Voice Assistant]
+        P4[Insights and Charts]
+    end
+
+    pres --> fusion["Multimodal Fusion Layer<br/>AppState · Combine publishers · @MainActor isolation<br/>Joins: pose + vitals + voice intent + activity prediction"]
+
+    fusion --> ml["ML Inference<br/>LLaMA-7B 4-bit CoreML (below 100ms on ANE)<br/>Activity Classifier (93% accuracy)"]
+    fusion --> ar["AR / Vision<br/>ARKit Body Tracking<br/>Vision Pose Request (30 FPS)"]
+    fusion --> audio["Audio<br/>SFSpeechRecognizer (en, on-device)<br/>AVTTS"]
+    fusion --> sensors["Sensor Fusion<br/>CoreMotion (50 Hz IMU)<br/>Kalman Filter (HR fusion)<br/>Pedometer, Altimeter"]
+
+    ml --> sources
+    ar --> sources
+    audio --> sources
+    sensors --> sources["Sensor / Source Layer<br/>Camera · Microphone · Accelerometer · Gyroscope · Magnetometer<br/>Barometer · HealthKit · Pedometer · Heart-rate from Watch via HK"]
 ```
 
-### Data flow — a typical inference cycle
+### Data flow: a typical inference cycle
 
 1. **Sensor capture** — IMU samples at 50 Hz; ARKit body anchors at 30 FPS; mic buffers 16 kHz mono PCM.
 2. **Per-modality processing** — each stream runs on its own dispatch queue. Vision pose req returns 19 joints; CoreMotion produces a 12-dim feature vector; SFSpeechRecognizer emits partial transcripts.
